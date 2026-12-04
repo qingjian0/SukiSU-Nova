@@ -407,7 +407,9 @@ fn as_manager(uid: u32, op: impl FnOnce() -> Result<()>) -> Result<()> {
 fn profile(uid: i32) -> Result<uapi::app_profile> {
     let mut cmd: uapi::ksu_get_app_profile_cmd = unsafe { std::mem::zeroed() };
     cmd.profile.curr_uid = uid;
-    ksucalls::ksuctl(uapi::KSU_IOCTL_GET_APP_PROFILE, &raw mut cmd)?;
+    // Keep the raw errno (unlike ksuctl(), which stringifies it) so callers can
+    // tell "no profile for this uid" (ENOENT) apart from a real failure.
+    ksucalls::ksuctl_io(uapi::KSU_IOCTL_GET_APP_PROFILE, &raw mut cmd).context("ksuctl failed")?;
     Ok(cmd.profile)
 }
 
@@ -495,7 +497,14 @@ fn sweep() -> Result<()> {
             return true;
         }
         let result = as_manager(lease.manager, || {
-            let mut p = profile(lease.uid)?;
+            let mut p = match profile(lease.uid) {
+                Ok(p) => p,
+                // The profile no longer exists (e.g. the app was removed or its
+                // profile deleted), so there is nothing left to revoke. Drop the
+                // lease instead of retrying every second forever.
+                Err(e) if not_found(&e) => return Ok(()),
+                Err(e) => return Err(e),
+            };
             // Do not alter another package that has since reused this UID.
             if !key_matches(&p, &lease.key) || !p.allow_su {
                 return Ok(());
