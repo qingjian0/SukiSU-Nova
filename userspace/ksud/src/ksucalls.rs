@@ -165,7 +165,7 @@ pub fn ksuctl<T>(request: u32, arg: *mut T) -> Result<i32> {
 /// callers that must tell a sentinel error (-ENOENT ends extension
 /// enumeration) apart from a real failure. Deliberately separate so the
 /// long-standing `ksuctl` error wording stays untouched.
-fn ksuctl_io<T>(request: u32, arg: *mut T) -> io::Result<i32> {
+pub fn ksuctl_io<T>(request: u32, arg: *mut T) -> io::Result<i32> {
     let fd = *DRIVER_FD.get_or_init(|| init_driver_fd().unwrap_or(-1));
     if fd < 0 {
         return Err(io::Error::from_raw_os_error(libc::ENODEV));
